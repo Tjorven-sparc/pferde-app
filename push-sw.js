@@ -1,8 +1,9 @@
 // Teil des Service Workers (eingebunden über workbox.importScripts in vite.config.ts).
-// Zeigt die Erinnerung an, die die Edge Function "erinnerungen" schickt: { tag: 'JJJJ-MM-TT', inhalt }.
+// Zeigt an, was die Edge Function "erinnerungen" schickt:
+// Erinnerung { tag: 'JJJJ-MM-TT', inhalt } oder neuer Eintrag { titel, tag, inhalt }.
 
 /** „Morgen“ stimmt nur am Abend vorher. War das Handy aus, kommt die Nachricht erst am Tag selbst an. */
-function titel(tag) {
+function erinnerungTitel(tag) {
   const jetzt = new Date()
   const iso = (d) => d.toLocaleDateString('sv-SE') // schwedisches Format = JJJJ-MM-TT, in Ortszeit
   if (tag === iso(jetzt)) return 'Heute steht an'
@@ -11,15 +12,31 @@ function titel(tag) {
   return `Am ${t}.${m}. steht an`
 }
 
+/**
+ * Eine „1“ am App-Symbol, bis die App geöffnet wird (gelöscht in src/lib/push.ts).
+ * Android kennt das nicht und zeigt von selbst einen Punkt. Ein Fehler hier darf die Nachricht nicht stören.
+ */
+async function symbolMarkieren() {
+  try {
+    await self.navigator.setAppBadge?.(1)
+  } catch {
+    // Dann eben ohne Zahl.
+  }
+}
+
 self.addEventListener('push', (e) => {
-  const { tag, inhalt } = e.data.json()
+  const { titel, tag, inhalt } = e.data.json()
   e.waitUntil(
-    self.registration.showNotification(titel(tag), {
-      body: inhalt,
-      icon: 'pwa-192x192.png',
-      lang: 'de',
-      tag: `erinnerung-${tag}`,
-    }),
+    Promise.all([
+      self.registration.showNotification(titel ?? erinnerungTitel(tag), {
+        body: inhalt,
+        icon: 'pwa-192x192.png',
+        lang: 'de',
+        // Neue Einträge ersetzen sich nicht gegenseitig.
+        tag: titel ? undefined : `erinnerung-${tag}`,
+      }),
+      symbolMarkieren(),
+    ]),
   )
 })
 
